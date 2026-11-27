@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>from manito to song ji won</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&family=Noto+Sans+KR:wght@600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: quiet, warm, a little secret — notes left for someone every day
+IDEA: a terminal snow globe: ASCII Santa & Rudolph turning in the dark, notes drifting around it
+PICTURE: a see-through 3D point-cloud Santa and Rudolph of ASCII characters, depth-shaded, with snow and a floor ring
+COLOUR and TYPE: black, greys #525252 / white, pink #f900ab notes; IBM Plex Mono 700 + Pretendard (Noto Sans KR fallback)
+LAYOUT: Figma 1440×1024 — names across the top, dates and the input bar across the bottom, tree in the middle
+*/
+:root{color-scheme:dark;--bg:#000;--dim:#525252;--ink:#fff;--pink:#f900ab;
+--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--sans:Pretendard,"Pretendard Variable","Noto Sans KR",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+body{font:16px/1.5 var(--sans);overflow:hidden}
+p{margin:0}
+
+.stage{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.stage.dragging{cursor:grabbing}
+.bar,.pill{cursor:auto}
+.t{font:400 16px/1.4 var(--mono);white-space:nowrap;color:#787878}
+.w{color:var(--ink)}
+
+.top{position:absolute;z-index:1000;top:40px;left:40px;right:40px;display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;pointer-events:none}
+.top .c{text-align:center}.top .r{text-align:right}
+
+/* date (Figma 8:10) */
+.when{position:absolute;z-index:1000;top:100px;left:40px;margin:0;font:400 14px/1.4 var(--mono);color:#fff;pointer-events:none}
+.blink{animation:blink 1s steps(1,end) infinite}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.blink{animation:none}}
+
+/* input bar (Figma 1:17) */
+.bar{position:absolute;z-index:1001;left:50%;bottom:43px;transform:translateX(-50%);width:min(428px,calc(100vw - 32px));
+display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px 0 24px;height:54px;
+border-radius:100px;background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.bar input{flex:1;height:100%;border:0;outline:0;background:none;color:#fff;font:400 14px/normal var(--sans);padding:0;-webkit-user-select:text;user-select:text}
+/* iOS zooms the page into any field under 16px — keep touch devices at 16px */
+@media (pointer:coarse){.bar input{font-size:16px}}
+.bar input::placeholder{color:rgba(255,255,255,.5);opacity:1}
+/* the hint: grey text + a full-colour emoji, which a plain placeholder can't do */
+.ph{position:absolute;left:24px;right:64px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:8px;pointer-events:none;white-space:nowrap;overflow:hidden}
+.ph span:first-child{font:400 14px/normal var(--sans);color:rgba(255,255,255,.5);overflow:hidden;text-overflow:ellipsis}
+.ph .emo{flex:none;font:600 18px/1 var(--sans)}
+.bar.filled .ph{display:none}
+.ph .short{display:none}
+@media (max-width:700px){.ph .long{display:none}.ph .short{display:inline}}
+.bar:focus-within{box-shadow:0 0 0 2px rgba(255,255,255,.7)}
+.send{flex:none;display:grid;place-items:center;width:40px;height:40px;margin-right:-8px;border:0;border-radius:50%;background:none;cursor:pointer;padding:0}
+.send img{display:block;width:24px;height:24px}
+.send:hover{background:rgba(255,255,255,.15)}
+.send:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.send:disabled{opacity:.4;cursor:default}
+.status{position:absolute;z-index:1001;left:50%;bottom:104px;transform:translateX(-50%);font:600 13px/1.4 var(--sans);color:#8a8a8a;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
+.status.on{opacity:1}
+
+/* tree */
+#tree{position:absolute;z-index:500;left:0;top:0;pointer-events:none}
+
+/* floating notes (Figma 1:7) */
+.notes{position:absolute;inset:0;pointer-events:none} /* no z-index: each note stacks against the tree canvas itself */
+.pill{position:absolute;left:0;top:0;pointer-events:auto;display:inline-flex;align-items:center;gap:8px;
+max-width:min(320px,70vw);width:max-content;padding:12px 22px;border-radius:100px;transform-origin:50% 50%;background:var(--pink);color:#fff;
+font:600 14px/normal var(--sans);word-break:keep-all;overflow-wrap:anywhere;will-change:transform;cursor:default}
+.pill::after{content:attr(data-date);position:absolute;left:50%;top:-20px;transform:translateX(-50%);font:700 12px/1 var(--mono);color:#8a8a8a;opacity:0;transition:opacity .2s;pointer-events:none}
+.pill:hover::after{opacity:1}
+.spark{position:fixed;left:0;top:0;z-index:1500;pointer-events:none;font:700 22px/1 var(--mono);text-shadow:0 0 8px currentColor,0 0 18px currentColor;will-change:transform}
+.spark.trail{font-size:14px;opacity:.9;transition:opacity .6s ease-out}
+.spark.trail.gone{opacity:0}
+.flash{position:fixed;z-index:1499;width:280px;height:280px;border-radius:50%;pointer-events:none;
+background:radial-gradient(circle,#fff 0,var(--c) 18%,color-mix(in srgb,var(--c) 35%,transparent) 42%,transparent 70%)}
+.ring{position:fixed;z-index:1499;width:380px;height:380px;border:2px dashed;border-radius:50%;pointer-events:none}
+.pill.can{cursor:pointer}
+/* edit / delete: on hover with a mouse, or after a tap on touch screens */
+.pill .acts{display:none;flex:none;gap:4px;margin:0 -10px 0 2px}
+/* while the buttons show, the text folds to one line with "…" so the buttons always sit neatly on the right */
+.pill.open>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (hover:hover){.pill.can:hover>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media (pointer:coarse){.pill .acts button{height:34px;min-width:48px;padding:0 13px;border-radius:17px;font-size:13px;line-height:34px}.pill .acts{gap:6px;margin-right:-12px}}
+@media (hover:hover){.pill.can:hover .acts{display:inline-flex}}
+.pill.open .acts{display:inline-flex}
+.pill .acts button{height:24px;min-width:24px;padding:0 9px;border:0;border-radius:12px;background:rgba(0,0,0,.26);color:inherit;font:600 12px/24px var(--sans);cursor:pointer;white-space:nowrap}
+.pill .acts button:hover{background:rgba(0,0,0,.4)}
+.pill .acts button.arm{background:#111;color:#fff}
+.pill .acts button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.pill.editing{outline:2px solid #fff;outline-offset:3px}
+.cancel{flex:none;height:30px;padding:0 12px;margin-left:-8px;border:0;border-radius:15px;background:rgba(255,255,255,.18);color:#fff;font:600 13px/30px var(--sans);cursor:pointer}
+.cancel:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@keyframes pop{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:none}}
+
+@media (max-width:700px){
+.t{font-size:14px}
+.when{top:calc(52px + env(safe-area-inset-top));left:16px;font-size:12px}
+.top{top:calc(20px + env(safe-area-inset-top));left:16px;right:16px}
+/* sits above Netlify's "Powered by Netlify" badge in the bottom-right corner */
+.bar{bottom:calc(64px + env(safe-area-inset-bottom));padding-left:20px}
+.ph{left:20px;right:56px}
+.status{bottom:calc(132px + env(safe-area-inset-bottom))}
+}
+
+</style>
+</head>
+<body>
+<main class="stage" id="stage">
+<canvas id="tree" aria-hidden="true"></canvas>
+
+<p class="when"><time id="wDate">November 30, 2026</time><br>at <time id="wTime" class="blink">10:00 PM</time></p>
+
+<header class="top">
+<p class="t">from</p>
+<p class="t c">mani<span class="w">to</span></p>
+<p class="t r w">song ji won</p>
+</header>
+
+<section class="notes" id="notes" aria-label="응원 메시지" aria-live="polite"></section>
+
+<p class="status" id="status" role="status"></p>
+<form class="bar" id="bar" autocomplete="off">
+<button class="cancel" id="cancelEdit" type="button" hidden>취소</button>
+<input id="msg" name="msg" type="text" maxlength="80" placeholder="" aria-label="송지원님에게 응원과 칭찬의 메시지 남기기" enterkeyhint="send">
+<span class="ph" aria-hidden="true"><span><span class="long">송지원님에게 응원과 칭찬의 메시지를 남겨보아요.</span><span class="short">송지원님께 응원과 칭찬을 남겨보아요</span></span><span class="emo">🎅</span></span>
+<button class="send" id="send" type="submit" aria-label="남기기"><img src="assets/enter.svg" width="24" height="24" alt=""></button>
+</form>
+</main>
+
+<script>
+{
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* =========================================================
+3D ASCII TREE — see-through point cloud, depth shaded
+========================================================= */
+const cv = document.getElementById("tree"), ctx = cv.getContext("2d");
+let COLS = 120, ROWS = 80; const AR = 0.6;
+let fs = 10, dpr = 1;
+
+const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+const P = [];
+const ORN_SLOTS = [];   // hooks for message ornaments: {x,y,z, nx,nz} — on the snow, the sack and the reins
+// Rudolph's red nose: it plays the tree's star (messages fly into it, it flares, the note comes out)
+const NOSE = [0.81, 0.09, -0.3];
+const nrm = (a, b, c) => { const m = Math.hypot(a, b, c) || 1; return [a / m, b / m, c / m]; };
+// an ellipsoid surface; pal is a colour key, or a function (x,y,z,nx,ny,nz) → key (null skips the point)
+function blob(cx, cy, cz, rx, ry, rz, pal, dens = 1, k = "b"){
+  const n = Math.max(40, Math.round(dens * 14000 * (rx * ry + ry * rz + rx * rz) / 3));
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++){
+    const y = 1 - (i + .5) / n * 2, r = Math.sqrt(1 - y * y), t = i * ga;
+    const ux = Math.cos(t) * r, uz = Math.sin(t) * r;
+    const x = cx + ux * rx, yy = cy + y * ry, z = cz + uz * rz;
+    if (yy < -1) continue;
+    const [nx, ny, nz] = nrm(ux / rx, y / ry, uz / rz);
+    const c = typeof pal === "function" ? pal(x, yy, z, nx, ny, nz) : pal;
+    if (c) P.push({ x, y: yy, z, nx, ny, nz, k, c, s: rnd() });
+  }
+}
+// a tube from a to b, radius r0 → r1
+function tube(a, b, r0, r1, pal, dens = 1, k = "b"){
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(d[0], d[1], d[2]);
+  const w = nrm(d[0], d[1], d[2]);
+  let u = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const dot = u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+  u = nrm(u[0] - w[0] * dot, u[1] - w[1] * dot, u[2] - w[2] * dot);
+  const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
+  const rings = Math.max(3, Math.round(len * 80 * dens));
+  for (let i = 0; i <= rings; i++){
+    const t = i / rings, r = r0 + (r1 - r0) * t;
+    const m = Math.max(6, Math.round(r * 300 * dens));
+    for (let j = 0; j < m; j++){
+      const th = (j + (i % 2) * .5) / m * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
+      const nx = u[0] * c + v[0] * s, ny = u[1] * c + v[1] * s, nz = u[2] * c + v[2] * s;
+      const x = a[0] + d[0] * t + nx * r, y = a[1] + d[1] * t + ny * r, z = a[2] + d[2] * t + nz * r;
+      const cc = typeof pal === "function" ? pal(x, y, z, nx, ny, nz, t) : pal;
+      if (cc) P.push({ x, y, z, nx, ny, nz, k, c: cc, s: rnd() });
+    }
+  }
+}
+const dot1 = (k, x, y, z, c) => P.push({ x, y, z, nx: 0, ny: 0, nz: -1, k, c, s: rnd() });
+
+/* ── SANTA (left) ── */
+const SX = -0.46;
+for (const sd of [-1, 1]){
+  blob(SX + sd * 0.11, -0.95, -0.04, 0.085, 0.055, 0.12, "boot");                                       // boots
+  tube([SX + sd * 0.11, -0.93, 0], [SX + sd * 0.11, -0.6, 0], 0.075, 0.085, (x, y) => y < -0.86 ? "fur" : "red"); // trousers + white cuffs
+}
+// coat: white hem, black belt with a gold buckle, white placket down the front
+blob(SX, -0.28, 0, 0.34, 0.38, 0.30, (x, y, z, nx, ny, nz) => {
+  if (y < -0.58) return "fur";
+  if (Math.abs(y + 0.34) < 0.035) return nz < -0.8 && Math.abs(x - SX) < 0.06 ? "gold" : "boot";
+  if (nz < -0.5 && Math.abs(x - SX) < 0.035) return "fur";
+  return "red";
+}, 1.1);
+// left arm waves, right arm holds the reins
+tube([SX - 0.27, -0.02, 0], [SX - 0.49, 0.2, -0.05], 0.075, 0.062, (x, y, z, nx, ny, nz, t) => t > 0.82 ? "fur" : "red");
+blob(SX - 0.52, 0.25, -0.06, 0.062, 0.07, 0.055, "mitt");
+tube([SX + 0.27, -0.02, 0], [SX + 0.42, -0.3, -0.08], 0.075, 0.062, (x, y, z, nx, ny, nz, t) => t > 0.82 ? "fur" : "red");
+blob(SX + 0.44, -0.34, -0.09, 0.062, 0.062, 0.062, "mitt");
+// head, beard, moustache, nose, eyes
+blob(SX, 0.24, 0, 0.16, 0.16, 0.155, "skin");
+blob(SX, 0.12, -0.05, 0.19, 0.21, 0.13, (x, y, z, nx, ny, nz) => nz < 0.2 && y < 0.25 ? "fur" : null, 1.2);
+for (const sd of [-1, 1]) blob(SX + sd * 0.06, 0.205, -0.165, 0.07, 0.03, 0.03, "fur");
+blob(SX, 0.24, -0.17, 0.036, 0.032, 0.03, "cheek");
+for (const sd of [-1, 1]){ dot1("coal", SX + sd * 0.055, 0.29, -0.15); dot1("coal", SX + sd * 0.055, 0.285, -0.152); }
+// hat: white brim, red cone that flops to one side, white pom-pom
+blob(SX, 0.36, 0, 0.18, 0.045, 0.175, "fur");
+tube([SX, 0.38, 0], [SX + 0.05, 0.6, 0.02], 0.15, 0.085, "red");
+tube([SX + 0.05, 0.6, 0.02], [SX + 0.2, 0.68, 0.05], 0.085, 0.035, "red");
+blob(SX + 0.22, 0.69, 0.05, 0.06, 0.06, 0.06, "fur");
+// toy sack behind him
+blob(SX - 0.12, -0.62, 0.36, 0.24, 0.34, 0.2, "sack");
+tube([SX - 0.12, -0.32, 0.36], [SX - 0.12, -0.2, 0.36], 0.07, 0.1, "sack");
+blob(SX - 0.12, -0.27, 0.36, 0.085, 0.02, 0.085, "gold");
+
+/* ── RUDOLPH (right) ── */
+blob(0.42, -0.32, 0, 0.32, 0.18, 0.17, (x, y, z, nx, ny) => ny < -0.55 ? "tan" : "deer", 1.1);
+for (const lx of [0.22, 0.6]) for (const lz of [-0.08, 0.08]){
+  tube([lx, -0.38, lz], [lx, -0.93, lz], 0.045, 0.035, "deer");
+  blob(lx, -0.96, lz - 0.01, 0.045, 0.04, 0.05, "hoof");
+}
+blob(0.1, -0.25, 0, 0.05, 0.06, 0.05, "tan");                                     // tail
+tube([0.66, -0.25, 0], [0.76, 0.05, -0.04], 0.09, 0.075, "deer");                 // neck
+tube([0.69, -0.15, -0.012], [0.715, -0.1, -0.02], 0.1, 0.097, "red", 1.4);        // collar
+blob(0.78, 0.14, -0.06, 0.13, 0.12, 0.13, "deer");                                // head
+blob(0.8, 0.07, -0.18, 0.08, 0.065, 0.085, "tan");                                // snout
+blob(NOSE[0], NOSE[1], NOSE[2], 0.052, 0.048, 0.048, "nose", 2, "nose");           // the red nose
+for (const sd of [-1, 1]){
+  dot1("coal", 0.78 + sd * 0.055, 0.19, -0.175); dot1("coal", 0.78 + sd * 0.055, 0.185, -0.177);
+  blob(0.78 + sd * 0.14, 0.2, -0.03, 0.07, 0.028, 0.035, "deer");                // ears
+  // antlers (mirrored around the head)
+  const X = x => 0.78 + sd * (x - 0.78);
+  tube([X(0.72), 0.24, -0.04], [X(0.66), 0.42, -0.02], 0.022, 0.018, "antler", 1.4);
+  tube([X(0.66), 0.42, -0.02], [X(0.6), 0.56, 0], 0.018, 0.012, "antler", 1.4);
+  tube([X(0.66), 0.42, -0.02], [X(0.55), 0.46, -0.02], 0.016, 0.011, "antler", 1.4);
+  tube([X(0.63), 0.49, -0.01], [X(0.7), 0.59, -0.01], 0.014, 0.01, "antler", 1.4);
+}
+// collar bells
+for (let i = 0; i < 5; i++){ const th = Math.PI * (1.15 + i * 0.175); P.push({ x: 0.705 + Math.cos(th) * 0.105, y: -0.15, z: -0.016 + Math.sin(th) * 0.105, nx: Math.cos(th), ny: 0, nz: Math.sin(th), k: "bell", s: rnd() }); }
+// reins: Santa's mitten → Rudolph's collar, sagging a little, with jingle bells on them
+const REIN_A = [SX + 0.44, -0.34, -0.09], REIN_B = [0.62, -0.13, -0.06];
+const reinAt = t => [REIN_A[0] + (REIN_B[0] - REIN_A[0]) * t, REIN_A[1] + (REIN_B[1] - REIN_A[1]) * t - Math.sin(t * Math.PI) * 0.12, REIN_A[2] + (REIN_B[2] - REIN_A[2]) * t];
+for (let i = 0; i <= 60; i++){ const [x, y, z] = reinAt(i / 60); P.push({ x, y, z, nx: 0, ny: 1, nz: -1, k: i % 12 === 6 ? "bell" : "rein", s: rnd() }); }
+
+// floor: ring + scattered snow on the ground
+for (let i = 0; i < 170; i++){
+  const th = i / 170 * Math.PI * 2;
+  P.push({ x: Math.cos(th) * 1.38, y: -1.0, z: Math.sin(th) * 1.38, nx: 0, ny: 1, nz: 0, k: "f", s: rnd() });
+}
+for (let i = 0; i < 200; i++){
+  const th = rnd() * Math.PI * 2, r = 0.15 + Math.sqrt(rnd()) * 1.15;
+  P.push({ x: Math.cos(th) * r, y: -1.0, z: Math.sin(th) * r, nx: 0, ny: 1, nz: 0, k: "fs", s: rnd() });
+}
+
+// hooks for the message ornaments: baubles resting in the snow, on the sack, and hanging from the reins
+for (let i = 0; i < 44; i++){
+  const th = i / 44 * Math.PI * 2 + (rnd() - .5) * 0.08, r = 0.8 + rnd() * 0.16, fx = Math.cos(th) * r, fz = Math.sin(th) * r;
+  // skip spots where a boot, hoof or the sack already stands (the pair is drawn 1.2× bigger below)
+  if (P.some(q => q.k === "b" && q.y < -0.75 && Math.hypot(q.x * 1.2 - fx, q.z * 1.2 - fz) < 0.09)) continue;
+  ORN_SLOTS.push({ x: fx, y: -0.925, z: fz, nx: Math.cos(th), nz: Math.sin(th), floor: true });
+}
+for (let i = 0; i < 10; i++){
+  const th = Math.PI * (0.15 + i * 0.17), yy = -0.85 + (i % 3) * 0.17;
+  ORN_SLOTS.push({ x: SX - 0.12 + Math.cos(th) * 0.24, y: yy, z: 0.36 + Math.sin(th) * 0.2, nx: Math.cos(th), nz: Math.sin(th) });
+}
+for (let i = 1; i < 8; i++){ const [x, y, z] = reinAt(i / 8); ORN_SLOTS.push({ x, y: y - 0.01, z, nx: 0, nz: -1 }); }
+// make the pair a bit bigger (the floor stays put)
+const G = 1.2, grow = q => { q.x *= G; q.z *= G; q.y = -1 + (q.y + 1) * G; };
+for (const q of P) if (q.k !== "f" && q.k !== "fs") grow(q);
+for (const q of ORN_SLOTS) if (!q.floor) grow(q);
+{ const q = { x: NOSE[0], y: NOSE[1], z: NOSE[2] }; grow(q); NOSE[0] = q.x; NOSE[1] = q.y; NOSE[2] = q.z; }
+for (let i = ORN_SLOTS.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [ORN_SLOTS[i], ORN_SLOTS[j]] = [ORN_SLOTS[j], ORN_SLOTS[i]]; }
+// falling snow (lives in the rotating scene → parallax)
+let SR = 1.4; // half-width of the snow volume, set in fit() to cover the screen
+const SNOW = [];
+const flake = (top) => ({ x: (rnd() - .5) * 2 * SR, y: top ? 1.25 : rnd() * 2.4 - 1.1, z: (rnd() - .5) * 2 * SR, v: 0.06 + rnd() * 0.08, s: rnd() });
+
+/* ── 산타·루돌프 색상: 이 값만 바꾸면 색이 바뀌어요 (배열은 어두운 → 밝은 순) ── */
+const COLORS = {
+red: ["#2a0306","#55070c","#8a0d15","#c0141e","#e8262e","#ff5a5a"],
+fur: ["#2a2e33","#4e555c","#8a929a","#c9cfd5","#eef2f6","#ffffff"],
+skin: ["#3b2218","#6e4330","#a8705a","#e0a68a","#ffd2bd"],
+cheek: ["#4a1414","#8a2a2a","#d0505a","#ff8a96"],
+boot: ["#0a0a0a","#1c1c1c","#303030","#4a4a4a","#6a6a6a"],
+mitt: ["#04200e","#0a3a1a","#13602b","#1f8a3e","#4cc26b"],
+gold: ["#2e2300","#5c4600","#94710a","#d4a52a","#ffd75e"],
+sack: ["#1e1208","#3d2712","#6b4724","#9c6d3c","#caa06a"],
+deer: ["#1c0f06","#3a200e","#5e3518","#8a5426","#b57a42","#d9a066"],
+tan: ["#3a2a18","#6b5032","#a5825a","#d8b88a","#f3dcb6"],
+hoof: ["#0c0806","#22170f","#3a2a1c","#52402c"],
+antler: ["#2a1e10","#4e3a20","#7a5e36","#a8875a","#d6b98a"],
+nose: ["#3a0000","#7a0505","#c80f0f","#ff2a2a","#ff8080","#ffd6d6"],
+needle: ["#06180c","#0a2814","#0e3a1c","#145026","#1b6a31","#25893f","#3aab55","#6fd383","#c6f7d0"],
+garland: ["#2e2300","#5c4600","#94710a","#d4a52a","#ffd75e"],
+lights: ["#ff3b3b","#ffd23f","#3fa9ff","#ff6ad5","#ffffff"],
+ornament: ["#e0202a","#ffc21a","#2f7bff"],
+star: ["#ffc83d","#fff6c2"],
+trunk: ["#2a160a","#4a2a14","#6e4222","#94603a"],
+snow: ["#1d2228","#3a434d","#66727e","#a7b3bf","#e8f0f8"],
+carrot: ["#5a2a00","#a54a00","#ff7a1a","#ffb067"],
+scarf: ["#3a0508","#7a0c12","#c8141e","#ff4a4a"],
+};
+const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = x => Math.round(x * f).toString(16).padStart(2, "0"); return "#" + c(n >> 16) + c((n >> 8) & 255) + c(n & 255); };
+const LEVELS5 = [0.22, 0.42, 0.62, 0.82, 1];
+const LIGHT = COLORS.lights.map(h => LEVELS5.map(f => shade(h, f)));
+const ORN = COLORS.ornament.map(h => LEVELS5.map(f => shade(h, f)));
+const ORN_SHADES = new Map(); // message colour -> 5 shades, dark to light
+const mixWhite = (hex, f) => { const n = parseInt(hex.slice(1), 16), c = x => Math.round(x + (255 - x) * f).toString(16).padStart(2, "0"); return "#" + c(n >> 16) + c((n >> 8) & 255) + c(n & 255); };
+const ornShades = hex => { let a = ORN_SHADES.get(hex); if (!a){ a = [0.38, 0.58, 0.8, 1].map(f => shade(hex, f)).concat([mixWhite(hex, 0.45)]); ORN_SHADES.set(hex, a); } return a; };
+const ORN_R = 0.046; // bauble radius in tree units
+const UNIT_BALL = []; { const n = 90, ga = Math.PI * (3 - Math.sqrt(5)); for (let i = 0; i < n; i++){ const y = 1 - (i + .5) / n * 2, r = Math.sqrt(1 - y * y); UNIT_BALL.push([Math.cos(i * ga) * r, y, Math.sin(i * ga) * r]); } }
+const pick = (arr, t) => arr[Math.max(0, Math.min(arr.length - 1, Math.round(t * (arr.length - 1))))];
+const RAMP = " .:-=+*#%@";
+
+const PITCH0 = 0.3;
+const CAM = { D: 3.35, f: 3.0, pitch: PITCH0 };
+const L = (() => { const v = [-0.65, 0.55, -0.55]; const m = Math.hypot(...v); return v.map(x => x / m); })();
+let zbuf, cch, ccol, sc = 40;
+const view = { zoom: 1, px: 0, py: 0 }; // zoom factor + pan in screen pixels
+const ZMIN = 0.6, ZMAX = 4;
+let gi0 = 0, gj0 = 0, gi1 = 0, gj1 = 0, GW = 1; // visible part of the (unzoomed) grid
+
+// the camera orbits the tree's mid-height (YC); CXg/CYg = screen centre in grid cells, FIX centres the tree's outline
+const YC = -0.05;
+let CXg = 60, CYg = 40, FIX = 0;
+const LIFT = 50; // px the tree sits above the exact centre
+const TREE_SCALE = 0.75; // tree size relative to filling the screen height
+let ORBIT_MAX = 1.6, HALFW = 2;
+let starBurstUntil = 0; // the star flares until this time (ms) // how far out notes may float, in tree units (set in fit from the screen width)
+function project(x, y, z, ca, sa, cp, sp){
+y -= YC;
+const X = x * ca + z * sa, Z0 = -x * sa + z * ca;
+const Y = y * cp + Z0 * sp, Z = -y * sp + Z0 * cp;
+const w = CAM.f / (Z + CAM.D);
+return [CXg + (X * w * sc) / AR, CYg + FIX - (Y * w * sc), Z];
+}
+
+/* =========================================================
+SNOWMEN — press and hold to build one on the ground where you point.
+Each is 2 or 3 balls tall, between 1/4 and 1/2 of the tree's height.
+More keep appearing while you hold; letting go melts them all at once.
+========================================================= */
+const SNOWMEN = []; // {pts, balls, base, arms, top, g, target}
+const SNOW_MAX = 12; // at most this many at once
+const TREE_H = 1.9; // tree height in tree units (floor to star)
+let activeSM = null;
+function fib(n, cb){ const ga = Math.PI * (3 - Math.sqrt(5)); for (let i = 0; i < n; i++){ const y = 1 - (i + .5) / n * 2, r = Math.sqrt(1 - y * y), t = i * ga; cb(Math.cos(t) * r, y, Math.sin(t) * r); } }
+// unit designs: [radius, centre height] per ball, bottom first
+const SNOW_DESIGNS = {
+3: { balls: [[0.22, 0.22], [0.165, 0.555], [0.12, 0.805]], top: 0.925 },
+2: { balls: [[0.26, 0.26], [0.17, 0.64]], top: 0.81 },
+};
+function buildSnowman(bx, bz, A, tiers, height){
+const d = SNOW_DESIGNS[tiers], k = height / d.top;
+const balls = d.balls.map(([r, c]) => [r * k, c * k]);
+const head = balls[balls.length - 1], torso = balls[balls.length - 2];
+// face the viewer at the moment it is built; basis: f = front, r = right, up = +y
+const f = [Math.sin(A), 0, -Math.cos(A)], r = [-f[2], 0, f[0]];
+const W = (lx, ly, lz) => [bx + lx * r[0] + lz * f[0], -1 + ly, bz + lx * r[2] + lz * f[2]];
+const N = (lx, ly, lz) => [lx * r[0] + lz * f[0], ly, lx * r[2] + lz * f[2]];
+const pts = [], sm = { arms: {} };
+for (const [rad, cy] of balls){
+fib(Math.max(60, Math.round(15000 * rad * rad)), (x, y, z) => pts.push({ p: W(x * rad, cy + y * rad, z * rad), n: N(x, y, z), k: "body", s: Math.random() }));
+}
+const onBall = ([rad, cy], lx, ly, lz, kind) => { const m = Math.hypot(lx, ly, lz), R = rad + 0.012 * k;
+pts.push({ p: W(lx / m * R, cy + ly / m * R, lz / m * R), n: N(lx / m, ly / m, lz / m), k: kind }); };
+// coal eyes, smile and buttons
+onBall(head, -0.38, 0.3, 0.87, "coal"); onBall(head, 0.38, 0.3, 0.87, "coal");
+for (let i = -2; i <= 2; i++) onBall(head, i * 0.16, -0.3 - 0.06 * (2 - Math.abs(i)), 0.92, "coal");
+for (const yy of [0.45, 0.05, -0.35]) onBall(torso, 0, yy, 1, "coal");
+if (tiers === 3) onBall(balls[0], 0, 0.25, 1, "coal");
+// carrot nose
+for (let i = 0; i <= 10; i++){ const t = i / 10; pts.push({ p: W(0, head[1] - 0.005 * k, head[0] * (1 + t * 1.08)), n: N(0, 0, 1), k: "nose", s: t }); }
+// scarf ring + tail at the neck
+const neck = head[1] - head[0] * 0.95, sr = head[0] * 1.04;
+for (let i = 0; i < 70; i++){ const th = i / 70 * Math.PI * 2; pts.push({ p: W(Math.cos(th) * sr, neck, Math.sin(th) * sr), n: N(Math.cos(th), 0, Math.sin(th)), k: "scarf" }); }
+for (let i = 0; i < 12; i++){ const t = i / 11; pts.push({ p: W(sr * 0.72 + t * 0.02 * k, neck - 0.01 * k - t * 0.17 * k, sr * 0.72 + t * 0.03 * k), n: N(0.5, 0, 0.8), k: "scarf" }); }
+// stick arms from the torso (char picked from their on-screen slope)
+const ay = torso[1] + torso[0] * 0.27;
+for (const sgn of [-1, 1]){
+const a0 = [sgn * torso[0] * 0.9, ay, 0], a1 = [sgn * (torso[0] * 0.9 + 0.18 * k), ay + 0.11 * k, 0.02 * k];
+for (let i = 0; i <= 12; i++){ const t = i / 12; pts.push({ p: W(a0[0] + (a1[0] - a0[0]) * t, a0[1] + (a1[1] - a0[1]) * t, a0[2] + (a1[2] - a0[2]) * t), n: N(sgn, 0.3, 0), k: "arm", arm: sgn > 0 ? 1 : 0 }); }
+const t0 = [a0[0] + (a1[0] - a0[0]) * 0.72, a0[1] + (a1[1] - a0[1]) * 0.72, 0.015 * k], t1 = [t0[0] + sgn * 0.03 * k, t0[1] + 0.06 * k, t0[2]];
+for (let i = 0; i <= 3; i++){ const t = i / 3; pts.push({ p: W(t0[0] + (t1[0] - t0[0]) * t, t0[1] + (t1[1] - t0[1]) * t, t0[2]), n: N(sgn, 0.3, 0), k: "arm", arm: sgn > 0 ? 3 : 2 }); }
+sm.arms[sgn > 0 ? 1 : 0] = [W(...a0), W(...a1)];
+sm.arms[sgn > 0 ? 3 : 2] = [W(...t0), W(...t1)];
+}
+// accessories appear just after the snow around them
+for (const q of pts) q.h = q.p[1] + 1 + (q.k === "body" ? 0 : 0.05 * k);
+return Object.assign(sm, { pts, balls, base: [bx, -1, bz], top: height + 0.06 * k, foot: balls[0][0], g: 0, target: 0 });
+}
+// nudge a new snowman so it doesn't stand inside one that's already there
+function tidySnowmen(){ for (let i = SNOWMEN.length - 1; i >= 0; i--) if (SNOWMEN[i].target === 0 && SNOWMEN[i].g === 0) SNOWMEN.splice(i, 1); }
+function clearSpot(x, z, foot){
+for (let pass = 0; pass < 8; pass++){
+let moved = false;
+for (const o of SNOWMEN){
+if (o.target === 0) continue;
+const dx = x - o.base[0], dz = z - o.base[2], d = Math.hypot(dx, dz), need = (foot + o.foot) * 1.08;
+if (d < need){ const ux = d > 1e-4 ? dx / d : Math.cos(pass), uz = d > 1e-4 ? dz / d : Math.sin(pass); x = o.base[0] + ux * need; z = o.base[2] + uz * need; moved = true; }
+}
+// stay outside the tree's skirt
+const rr = Math.hypot(x, z); if (rr < 1.45){ x = x / (rr || 1) * 1.45; z = z / (rr || 1) * 1.45; moved = true; }
+if (!moved) break;
+}
+return [x, z];
+}
+
+function frame(A, time){
+// which grid cells are on screen at the current zoom / pan
+const cw = fs * AR, W = innerWidth, H = innerHeight, z = view.zoom;
+gi0 = Math.floor(((0 - W / 2 - view.px) / z + W / 2) / cw) - 1; gi1 = Math.ceil(((W - W / 2 - view.px) / z + W / 2) / cw) + 1;
+gj0 = Math.floor(((0 - H / 2 - view.py) / z + H / 2) / fs) - 1; gj1 = Math.ceil(((H - H / 2 - view.py) / z + H / 2) / fs) + 1;
+GW = gi1 - gi0 + 1;
+const n = Math.min(zbuf.length, GW * (gj1 - gj0 + 1));
+zbuf.fill(1e9, 0, n); cch.fill(null, 0, n);
+const ca = Math.cos(A), sa = Math.sin(A), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
+const put = (i, j, z, ch, col) => {
+if (i < gi0 || j < gj0 || i > gi1 || j > gj1) return;
+const k = (j - gj0) * GW + (i - gi0);
+if (k >= zbuf.length) return;
+if (z < zbuf[k]){ zbuf[k] = z; cch[k] = ch; ccol[k] = col; }
+};
+for (const p of P){
+const [u, v, Z] = project(p.x, p.y, p.z, ca, sa, cp, sp);
+const i = Math.round(u), j = Math.round(v);
+const depth = Math.min(1, Math.max(0, 1 - (Z + 1.15) / 2.3)); // 1 = near
+// light (normal rotated into camera space)
+const nX = p.nx * ca + p.nz * sa, nZ0 = -p.nx * sa + p.nz * ca;
+const nY = p.ny * cp + nZ0 * sp, nZ = -p.ny * sp + nZ0 * cp;
+const nm = Math.hypot(nX, nY, nZ) || 1;
+const diff = Math.max(0, (nX * L[0] + nY * L[1] + nZ * L[2]) / nm);
+let lum = 0.06 + 0.38 * depth * depth + 0.78 * diff * (0.35 + 0.65 * depth);
+lum = Math.min(1, lum);
+if (p.k === "b"){
+const idx = Math.max(2, Math.min(RAMP.length - 1, Math.round(lum * 9 + 1 + (p.s - .5) * 1.4)));
+put(i, j, Z, RAMP[idx], pick(COLORS[p.c], Math.min(1, 0.28 + 0.8 * lum)));
+} else if (p.k === "nose"){
+// Rudolph's nose glows and pulses
+const glow = 0.5 + 0.5 * Math.sin(time * 5);
+put(i, j, Z - 0.01, lum > 0.45 ? "@" : "O", pick(COLORS.nose, Math.min(0.72, 0.42 + lum * 0.3 + glow * 0.2)));
+} else if (p.k === "coal"){
+put(i, j, Z - 0.03, "@", "#141414");
+} else if (p.k === "bell"){
+const on = Math.sin(time * 3 + p.s * 40) > -0.2;
+put(i, j, Z - 0.02, on ? "*" : "o", on ? pick(COLORS.gold, 0.45 + depth * 0.55) : COLORS.gold[1]);
+} else if (p.k === "rein"){
+put(i, j, Z - 0.01, "~", pick(COLORS.red, 0.3 + 0.65 * depth));
+} else if (p.k === "f"){
+put(i, j, Z, depth > 0.5 ? "_" : ".", pick(COLORS.snow, 0.15 + depth * 0.7));
+} else if (p.k === "fs"){
+put(i, j, Z + 0.001, p.s < 0.5 ? "." : ",", pick(COLORS.snow, 0.1 + depth * 0.55));
+}
+}
+for (const s of SNOW){
+const [u, v, Z] = project(s.x, s.y, s.z, ca, sa, cp, sp);
+const depth = Math.min(1, Math.max(0, 1 - (Z + SR) / (2 * SR)));
+put(Math.round(u), Math.round(v), Z + 0.002, depth > 0.6 ? "*" : ".", pick(COLORS.snow, 0.15 + depth * 0.85));
+}
+// one ornament per message: a small 3D bauble in the message's colour, with a gold cap and a glint;
+// a new one swells in and sparkles as it is hung
+{
+const nowMs = performance.now();
+for (const n of live.values()){
+if (n.orn == null) continue;
+const o = ORN_SLOTS[n.orn];
+const age = n.ornBorn ? nowMs - n.ornBorn : 1e9;
+if (age < 0) continue;
+const grow = age < 500 ? 0.4 + 0.6 * (age / 500) : 1;
+const R = ORN_R * grow, cx = o.x + o.nx * 0.03, cy = o.y - R * 0.6, cz = o.z + o.nz * 0.03;
+const sh = ornShades(n.color), sparkle = age < 1600 && Math.floor(age / 110) % 2 === 0;
+for (const [ux, uy, uz] of UNIT_BALL){
+const [u, v, Z] = project(cx + ux * R, cy + uy * R, cz + uz * R, ca, sa, cp, sp);
+const nX = ux * ca + uz * sa, nZ0 = -ux * sa + uz * ca, nY = uy * cp + nZ0 * sp, nZ = -uy * sp + nZ0 * cp;
+if (nZ > 0.25) continue; // back of the ball: hidden anyway
+const diff = Math.max(0, nX * L[0] + nY * L[1] + nZ * L[2]);
+const depth = Math.min(1, Math.max(0, 1 - (Z + 1.15) / 2.3));
+const lum = Math.min(1, 0.25 + 0.75 * diff * (0.5 + 0.5 * depth) + 0.25 * depth);
+let ch = lum > 0.82 ? "@" : lum > 0.6 ? "0" : lum > 0.4 ? "O" : "o", col = pick(sh, lum);
+if (diff > 0.93 && depth > 0.35){ ch = "*"; col = "#ffffff"; } // the glint
+if (sparkle){ ch = (ux + uy) > 0 ? "*" : "+"; col = (ux * 7 + uy * 3) > 0 ? "#ffffff" : sh[4]; }
+put(Math.round(u), Math.round(v), Z - 0.06, ch, col);
+}
+// little gold cap on top
+const [cu, cv, cZ] = project(cx, cy + R * 1.05, cz, ca, sa, cp, sp);
+put(Math.round(cu), Math.round(cv), cZ - 0.07, "=", COLORS.garland[4]);
+}
+}
+// snowmen
+for (const SM of SNOWMEN){
+if (SM.g <= 0.01) continue;
+// snow piles up from the ground: a point shows once the build line has passed its height
+const line = SM.g * SM.top, [bx, by, bz] = SM.base;
+const slopeCh = {};
+for (const key of [0, 1, 2, 3]){
+const seg = SM.arms[key]; if (!seg) continue;
+const q = seg.map(([x, y, z]) => project(x, y, z, ca, sa, cp, sp));
+const dx = (q[1][0] - q[0][0]) * AR, dy = -(q[1][1] - q[0][1]); const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+const a = ((ang % 180) + 180) % 180;
+slopeCh[key] = a < 22 || a > 158 ? "-" : a < 68 ? "/" : a < 112 ? "|" : "\\";
+}
+// a flat lid of fresh snow where the pile is cut, so a half-built ball looks solid, not hollow
+if (SM.g < 1) for (const [rad, cy] of SM.balls){
+const dy = line - cy; if (Math.abs(dy) >= rad) continue;
+const rr = Math.sqrt(rad * rad - dy * dy), y = -1 + line;
+for (let k = 0; k <= 7; k++){
+const n = Math.max(1, k * 9), r = rr * k / 7;
+for (let m = 0; m < n; m++){
+const th = m / n * Math.PI * 2 + k;
+const [u, v, Z] = project(bx + Math.cos(th) * r, y, bz + Math.sin(th) * r, ca, sa, cp, sp);
+const depth = Math.min(1, Math.max(0, 1 - (Z + 1.6) / 3.2));
+put(Math.round(u), Math.round(v), Z, (k + m) % 3 ? "." : "*", pick(COLORS.snow, 0.55 + 0.45 * depth));
+}
+}
+}
+for (const q of SM.pts){
+if (q.h > line) continue;
+const fresh = line - q.h < 0.035 && SM.g < 1; // the newest layer sparkles like fresh snow
+const [x, y, z] = q.p;
+const [u, v, Z] = project(x, y, z, ca, sa, cp, sp);
+const i = Math.round(u), j = Math.round(v);
+const nX = q.n[0] * ca + q.n[2] * sa, nZ0 = -q.n[0] * sa + q.n[2] * ca;
+const nY = q.n[1] * cp + nZ0 * sp, nZ = -q.n[1] * sp + nZ0 * cp;
+const nm = Math.hypot(nX, nY, nZ) || 1;
+const diff = Math.max(0, (nX * L[0] + nY * L[1] + nZ * L[2]) / nm);
+const depth = Math.min(1, Math.max(0, 1 - (Z + 1.6) / 3.2));
+if (fresh && q.k === "body"){
+put(i, j, Z, q.s < 0.5 ? "*" : ".", "#ffffff");
+} else if (q.k === "body"){
+const lum = Math.min(1, 0.12 + 0.3 * depth + 0.75 * diff);
+const idx = Math.max(1, Math.min(RAMP.length - 1, Math.round(lum * 9 + (q.s - .5) * 1.2)));
+put(i, j, Z, RAMP[idx], pick(COLORS.snow, 0.3 + 0.7 * lum));
+} else if (q.k === "coal"){
+put(i, j, Z - 0.02, "@", "#141414");
+} else if (q.k === "nose"){
+put(i, j, Z - 0.03, q.s > 0.75 ? ">" : "=", pick(COLORS.carrot, 0.4 + 0.6 * Math.max(diff, depth)));
+} else if (q.k === "scarf"){
+put(i, j, Z - 0.015, "=", pick(COLORS.scarf, 0.3 + 0.7 * Math.min(1, 0.2 + diff + depth * 0.3)));
+} else if (q.k === "arm"){
+put(i, j, Z - 0.01, slopeCh[q.arm] || "-", pick(COLORS.trunk, 0.5 + 0.5 * depth));
+}
+}
+}
+// Rudolph's nose (the tree's star in the original): twinkles, and flares when a message arrives
+{
+const [u, v, Z] = project(NOSE[0], NOSE[1], NOSE[2], ca, sa, cp, sp);
+const ci = Math.round(u), cj = Math.round(v), tw = Math.sin(time * 4) > 0;
+const burst = performance.now() < starBurstUntil;
+if (burst){
+// a message just arrived at the nose: it flares out
+const f = Math.floor(performance.now() / 90) % 2;
+const B = f ? ["\\   |   /", " \\  |  / ", "  \\ | /  ", "--- * ---", "  / | \\  ", " /  |  \\ ", "/   |   \\"]
+: [".   .   .", "  \\ | /  ", " . \\|/ . ", ".---*---.", " . /|\\ . ", "  / | \\  ", ".   .   ."];
+for (let r = 0; r < 7; r++) for (let c = 0; c < 9; c++){
+const ch = B[r][c]; if (ch !== " ") put(ci - 4 + c, cj - 3 + r, -9, ch, r === 3 && c === 4 ? "#ffffff" : (r + c) % 2 ? COLORS.nose[4] : COLORS.gold[4]);
+}
+} else if (tw){
+const S = [" . ", ". .", " . "];
+for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++){
+const ch = S[r][c]; if (ch !== " ") put(ci - 1 + c, cj - 1 + r, Z - 0.08, ch, COLORS.nose[4]);
+}
+}
+}
+}
+
+function paint(){
+ctx.setTransform(1, 0, 0, 1, 0, 0);
+ctx.clearRect(0, 0, cv.width, cv.height);
+const z = view.zoom, W = innerWidth, H = innerHeight;
+ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 + view.px - W / 2 * z), dpr * (H / 2 + view.py - H / 2 * z));
+ctx.font = `700 ${fs}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+ctx.textBaseline = "top";
+const cw = fs * AR, groups = new Map();
+for (let k = 0; k < cch.length; k++){
+if (!cch[k]) continue;
+let g = groups.get(ccol[k]); if (!g){ g = []; groups.set(ccol[k], g); } g.push(k);
+}
+for (const [col, ks] of groups){
+ctx.fillStyle = col;
+for (const k of ks) ctx.fillText(cch[k], ((k % GW) + gi0) * cw, (Math.floor(k / GW) + gj0) * fs);
+}
+}
+
+function fit(){
+// the character grid covers the whole viewport; the tree fills its height (or width on tall phones)
+fs = Math.min(14, Math.max(7, innerHeight / 92));
+COLS = Math.ceil(innerWidth / (fs * AR)); ROWS = Math.ceil(innerHeight / fs);
+const k = CAM.f / CAM.D;
+// tall phone screens are limited by width, so the tree can use (almost) all of it there
+const portrait = innerHeight > innerWidth * 1.25;
+sc = Math.min((ROWS / 2) / (k * 1.24), (COLS * AR / 2) * 0.98 / (k * 1.08)) * (portrait ? 0.96 : TREE_SCALE);
+const cap = Math.ceil((COLS / ZMIN + 4) * (ROWS / ZMIN + 4));
+zbuf = new Float32Array(cap); cch = new Array(cap); ccol = new Array(cap);
+SR = Math.max(1.4, (COLS * AR / 2) / (sc * k) * 1.15 / ZMIN);
+const want = Math.round((70 + COLS * ROWS / 70) / ZMIN);
+SNOW.length = 0; for (let i = 0; i < want; i++) SNOW.push(flake(false));
+dpr = Math.min(2, devicePixelRatio || 1);
+const w = COLS * AR * fs, h = ROWS * fs;
+cv.style.width = w + "px"; cv.style.height = h + "px";
+cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+// centre: a glyph at cell i is centred at (i + .5) cells, so the screen middle is W/2/cw - .5
+CXg = innerWidth / 2 / (fs * AR) - 0.5; CYg = innerHeight / 2 / fs - 0.5; FIX = 0;
+// measure the tree (star tip to lowest branch) at the resting view and shift it so its outline sits dead centre
+const ca = 1, sa = 0, cp = Math.cos(PITCH0), sp = Math.sin(PITCH0);
+let vmin = 1e9, vmax = -1e9;
+for (const q of P){
+if (q.k === "f" || q.k === "fs") continue;
+for (const th of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]){
+const c = Math.cos(th), s2 = Math.sin(th);
+const v = project(q.x * c - q.z * s2, q.y, q.x * s2 + q.z * c, ca, sa, cp, sp)[1];
+if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+}
+}
+// half the screen width in tree units, at the tree's own depth
+const halfW = (innerWidth / 2) / ((CAM.f / CAM.D) * sc * fs);
+ORBIT_MAX = Math.min(2.15, halfW * 0.8); HALFW = halfW;
+FIX = CYg - (vmin + vmax) / 2 - (innerHeight > innerWidth * 1.25 ? 40 : LIFT) / fs; // then lift it
+}
+addEventListener("resize", fit); fit();
+
+/* zoom: mouse wheel / trackpad pinch / two-finger pinch · drag: orbit the tree in 3D · double-click: reset */
+{
+const stage = document.getElementById("stage");
+const redraw = () => { if (reduce){ for (const sm of SNOWMEN) sm.g = sm.target; tidySnowmen(); frame(A, 0); paint(); layoutPills(1); } };
+const zoomAt = (cx, cy, next) => {
+next = Math.min(ZMAX, Math.max(ZMIN, next));
+const W = innerWidth / 2, H = innerHeight / 2;
+const bx = (cx - W - view.px) / view.zoom, by = (cy - H - view.py) / view.zoom; // point under the cursor stays put
+view.zoom = next; view.px = cx - W - bx * next; view.py = cy - H - by * next;
+redraw();
+};
+const skip = t => t.closest && t.closest(".bar, .pill, .status");
+let holdTimer = 0;
+// letting go: a finished snowman stays, an unfinished one melts
+let spawnTimer = 0;
+// letting go melts every snowman at once
+const letGo = () => { clearInterval(spawnTimer); for (const sm of SNOWMEN) sm.target = 0; activeSM = null; };
+const spawnSnowman = spot => {
+if (SNOWMEN.filter(o => o.target === 1).length >= SNOW_MAX) return;
+// 2 or 3 balls, 1/4 to 1/2 of the tree's height — near the camera only the smaller ones,
+// since perspective already makes them look bigger
+const tiers = Math.random() < 0.5 ? 2 : 3;
+const nearCam = -spot[0] * Math.sin(A) + spot[1] * Math.cos(A) < -0.4;
+const height = TREE_H * (0.25 + Math.random() * (nearCam ? 0.12 : 0.25));
+const foot = SNOW_DESIGNS[tiers].balls[0][0] * height / SNOW_DESIGNS[tiers].top;
+let [x, z] = clearSpot(spot[0], spot[1], foot);
+// after making room it may have moved forward: step it back until its feet clear the input bar
+const ca = Math.cos(A), sa = Math.sin(A), floorLimit = innerHeight - (innerWidth <= 700 ? 148 : 118);
+for (let i = 0; i < 14 && feetY(x, z) > floorLimit; i++){ x -= 0.15 * sa; z += 0.15 * ca; }
+activeSM = buildSnowman(x, z, A, tiers, height);
+activeSM.target = 1; SNOWMEN.push(activeSM);
+redraw();
+};
+// screen y of a point on the ground
+const feetY = (x, z) => {
+const [, v] = project(x, -1, z, Math.cos(A), Math.sin(A), Math.cos(CAM.pitch), Math.sin(CAM.pitch));
+return ((v + 0.5) * fs - innerHeight / 2) * view.zoom + innerHeight / 2 + view.py;
+};
+// a random spot on the ground, spread across the screen's width (never right in front of the camera)
+const randomSpot = () => {
+const ca = Math.cos(A), sa = Math.sin(A);
+// anywhere across the visible ground: the further back, the wider the view
+// half in front of the tree, half behind it
+let Z0 = Math.random() < 0.5 ? -1.1 + Math.random() * 1.3 : 0.2 + Math.random() * 1.9;
+const u = Math.random() * 2 - 1;
+let X, x, z;
+// step back until its feet are above the input bar
+for (let i = 0; i < 12; i++){
+X = u * HALFW * (CAM.D + Z0) / CAM.D * 0.85;
+x = X * ca - Z0 * sa; z = X * sa + Z0 * ca;
+if (feetY(x, z) < innerHeight - (innerWidth <= 700 ? 148 : 118)) break;
+Z0 += 0.15;
+}
+const r = Math.hypot(x, z) || 1, rr = Math.max(1.5, r);
+return [x / r * rr, z / r * rr];
+};
+// screen point → spot on the ground (y = -1) in tree space, kept just outside the tree
+const floorAt = (cx, cy) => {
+const W = innerWidth, H = innerHeight, cw = fs * AR;
+const bxp = (cx - W / 2 - view.px) / view.zoom + W / 2, byp = (cy - H / 2 - view.py) / view.zoom + H / 2;
+const a = (bxp / cw - CXg) * AR / sc, b = (CYg + FIX - byp / fs) / sc;
+const ca = Math.cos(A), sa = Math.sin(A), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
+const den = b * cp / CAM.f - sp, t = (-1 - YC - CAM.D * sp) / den;
+let x, z;
+if (den !== 0 && t > 0.2 && t < 40){
+const X = a * t / CAM.f, Y = b * t / CAM.f, Zc = t - CAM.D, Z0 = Y * sp + Zc * cp;
+x = X * ca - Z0 * sa; z = X * sa + Z0 * ca;
+} else { // pointing at the sky: stand it on the side you pointed to
+const X = a >= 0 ? 1 : -1, Z0 = -0.4; x = X * ca - Z0 * sa; z = X * sa + Z0 * ca;
+}
+let r = Math.hypot(x, z) || 1;
+const rr = Math.max(1.5, r);
+x = x / r * rr; z = z / r * rr;
+// not too close to the camera (so it never towers over the screen), not too far back, and on screen
+let X = x * ca + z * sa, Z0 = -x * sa + z * ca;
+Z0 = Math.min(2.4, Math.max(-1.1, Z0));
+let lim = HALFW * (CAM.D + Z0) / CAM.D * 0.85;
+X = Math.max(-lim, Math.min(lim, X));
+for (let i = 0; i < 12 && feetY(X * ca - Z0 * sa, X * sa + Z0 * ca) > innerHeight - (innerWidth <= 700 ? 148 : 118); i++) Z0 += 0.15;
+return [X * ca - Z0 * sa, X * sa + Z0 * ca];
+};
+stage.addEventListener("wheel", e => {
+if (skip(e.target)) return;
+e.preventDefault();
+const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+zoomAt(e.clientX, e.clientY, view.zoom * Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)));
+}, { passive: false });
+const pts = new Map(); let pinch = null, drag = null;
+stage.addEventListener("pointerdown", e => {
+if (skip(e.target)) return;
+pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+stage.setPointerCapture(e.pointerId);
+if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: view.zoom }; drag = null; clearTimeout(holdTimer); letGo(); }
+else if (pts.size === 1){
+drag = { x: e.clientX, y: e.clientY, a: A, p: CAM.pitch, lx: e.clientX, lt: performance.now(), v: 0 }; spin.held = true; spin.v = 0;
+const cx = e.clientX, cy = e.clientY;
+clearTimeout(holdTimer);
+holdTimer = setTimeout(() => { // a short hold, so quick clicks don't flash one
+if (!pts.size || pinch) return;
+// the first one where you pressed, then more keep appearing around the tree while you hold
+spawnSnowman(floorAt(cx, cy));
+clearInterval(spawnTimer);
+spawnTimer = setInterval(() => { if (pts.size === 1 && !pinch) spawnSnowman(randomSpot()); }, 900);
+redraw();
+}, 140);
+}
+});
+stage.addEventListener("pointermove", e => {
+if (!pts.has(e.pointerId)) return;
+pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+if (pinch && pts.size === 2){
+const [a, b] = [...pts.values()];
+zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d);
+} else if (drag){
+// left/right turns the tree, up/down tilts the camera over or under it
+A = drag.a + (e.clientX - drag.x) * 0.008;
+CAM.pitch = Math.max(-0.55, Math.min(1.45, drag.p + (e.clientY - drag.y) * 0.006));
+const now = performance.now(), dt = Math.max(1, now - drag.lt);
+drag.v = 0.7 * drag.v + 0.3 * ((e.clientX - drag.lx) * 0.008 / (dt / 1000));
+drag.lx = e.clientX; drag.lt = now;
+stage.classList.add("dragging"); redraw();
+}
+});
+const up = e => {
+pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+if (!pts.size){
+if (drag && performance.now() - drag.lt < 80) spin.v = Math.max(-6, Math.min(6, drag.v)); // flick keeps spinning, then eases back
+drag = null; spin.held = false; stage.classList.remove("dragging");
+clearTimeout(holdTimer); letGo(); redraw();
+}
+};
+stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+stage.addEventListener("dblclick", e => { if (skip(e.target)) return; view.zoom = 1; view.px = 0; view.py = 0; CAM.pitch = PITCH0; redraw(); });
+}
+
+let A = 0.4, T = 0, last = performance.now(), acc = 0;
+const spin = { held: false, v: 0 }; // extra spin from a flick, decays to the slow auto-rotation
+function tick(now){
+const dt = Math.min(0.1, (now - last) / 1000); last = now; acc += dt;
+if (acc >= 1 / 30){
+if (!spin.held && !hoverCount){ A += acc * (0.275 + spin.v); spin.v *= Math.pow(0.12, acc); }
+for (const sm of SNOWMEN) if (sm.g !== sm.target) sm.g = sm.target > sm.g ? Math.min(1, sm.g + acc / 2.2) : Math.max(0, sm.g - acc / 1.1);
+tidySnowmen();
+T += acc;
+for (const s of SNOW){ s.y -= s.v * acc; s.x += Math.sin(T + s.s * 9) * 0.02 * acc; if (s.y < -1.1) Object.assign(s, flake(true)); }
+frame(A, T); paint(); acc = 0;
+}
+layoutPills(dt);
+requestAnimationFrame(tick);
+}
+
+/* =========================================================
+NOTES IN 3D — every note hangs in the same 3D space as the tree and orbits with it:
+near ones are big and on top, far ones small, faint and drawn behind the tree.
+========================================================= */
+const notesEl = document.getElementById("notes");
+const stage = document.getElementById("stage");
+const live = new Map(); // id -> note {id,text,color,createdAt,canDelete, el?, fade, target, slot}
+const shown = new Set(); // ids currently in the scene
+const MAXV = () => innerWidth <= 700 ? 12 : 32;
+let newestSeen = -1, booted = false, hoverCount = 0, notesReady = false;
+
+const fmtDate = ms => { const d = new Date(ms); return isNaN(d) ? "" : `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`; };
+const hsl = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12, c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, "0"); }; return "#" + f(0) + f(8) + f(4); };
+const randomColor = () => hsl(Math.floor(Math.random() * 360), 82 + Math.random() * 18, 50 + Math.random() * 14);
+const colorFromId = id => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return hsl(h % 360, 90, 56); };
+const inkFor = hex => { const n = parseInt(hex.slice(1), 16), lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const Y = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255); return Y > 0.33 ? "#000" : "#fff"; };
+const okColor = c => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+
+// outer radius of the tree at height y (max over the tiers)
+const PROF = new Array(41).fill(0.08);
+for (const p of P){ if (p.k === "f" || p.k === "fs") continue; const b = Math.round((p.y + 1) * 20); if (b >= 0 && b <= 40) PROF[b] = Math.max(PROF[b], Math.hypot(p.x, p.z)); }
+const treeR = y => PROF[Math.max(0, Math.min(40, Math.round((y + 1) * 20)))];
+// a spot on a loose shell around the tree for the k-th note (oldest first, so new notes never move old ones)
+function slotFor(k){
+const fr = x => x - Math.floor(x);
+const y = 0.74 - fr(k * 0.7548777 + 0.11) * 1.3; // a different irrational step from the angle, or they'd line up in a helix
+const th = k * 2.39996 + 0.4;
+const narrow = innerHeight > innerWidth * 1.25; // phones: hug the tree, it already fills the width
+const rMin = treeR(y) + (narrow ? 0.2 : 0.42);
+// wide screens: spread out toward the sides (sqrt keeps the spread even over the area)
+const rMax = narrow ? rMin + 0.08 : Math.max(rMin + 0.16, ORBIT_MAX);
+const r = rMin + (rMax - rMin) * Math.sqrt(fr(k * 0.3713));
+return [Math.cos(th) * r, y, Math.sin(th) * r];
+}
+
+function addPill(id, text, createdAt, canDelete, color){
+if (live.has(id)) return;
+const bg = okColor(color) ? color : colorFromId(id);
+live.set(id, { id, text, color: bg, createdAt: Number(createdAt) || Date.now(), canDelete, el: null, fade: 0, target: 0, slot: null,
+ornBorn: notesReady ? performance.now() : 0 });
+scheduleReconcile();
+}
+function dropPill(id){
+const n = live.get(id); if (!n) return;
+setOpen(n, false);
+if (editingId === id) stopEdit();
+if (n.el) n.el.remove();
+shown.delete(id); live.delete(id);
+scheduleReconcile();
+}
+function makeEl(n){
+const el = document.createElement("div");
+el.className = "pill";
+el.style.background = n.color; el.style.color = inkFor(n.color);
+el.dataset.date = fmtDate(n.createdAt);
+const sp = document.createElement("span"); sp.textContent = n.text; el.appendChild(sp);
+// the author (this browser holds the note's token) may edit and delete; the admin may delete
+const mine = !!myToken(n.id);
+if (mine || n.canDelete){
+el.classList.add("can");
+const acts = document.createElement("span"); acts.className = "acts";
+if (mine){
+const ed = document.createElement("button"); ed.type = "button"; ed.textContent = "수정";
+ed.setAttribute("aria-label", "이 메시지 고치기");
+ed.addEventListener("click", e => { e.stopPropagation(); startEdit(n); });
+acts.appendChild(ed);
+}
+const del = document.createElement("button"); del.type = "button"; del.textContent = "삭제";
+del.setAttribute("aria-label", "이 메시지 지우기");
+let armTimer = 0;
+del.addEventListener("click", e => {
+e.stopPropagation();
+if (!del.classList.contains("arm")){ // first tap asks, second tap deletes
+del.classList.add("arm"); del.textContent = "지울까요?";
+clearTimeout(armTimer); armTimer = setTimeout(() => { del.classList.remove("arm"); del.textContent = "삭제"; }, 3000);
+return;
+}
+clearTimeout(armTimer); setOpen(n, false); removeNote(n.id);
+});
+acts.appendChild(del);
+el.appendChild(acts);
+el.addEventListener("click", e => { if (!e.target.closest("button")) setOpen(n, !n.open); });
+}
+// hovering a note with a mouse pauses the spin so it can be read
+el.addEventListener("pointerenter", e => { if (e.pointerType === "mouse"){ hoverCount++; n.hover = true; } });
+el.addEventListener("pointerleave", () => { if (n.hover){ hoverCount = Math.max(0, hoverCount - 1); n.hover = false; } });
+notesEl.appendChild(el);
+return el;
+}
+// an open note (its buttons showing) holds the spin still, like hovering does
+function setOpen(n, v){
+if (!!n.open === v) return;
+if (v) for (const o of live.values()) if (o !== n && o.open) setOpen(o, false);
+n.open = v;
+if (n.el){ n.el.classList.toggle("open", v); n.w = 0; }
+hoverCount = Math.max(0, hoverCount + (v ? 1 : -1));
+}
+document.addEventListener("pointerdown", e => { if (!e.target.closest(".pill, .bar")) for (const o of live.values()) if (o.open) setOpen(o, false); });
+function show(n){
+if (shown.has(n.id)) return;
+shown.add(n.id); n.target = 1; n.since = performance.now();
+if (!n.el) n.el = makeEl(n);
+}
+function hide(n){ shown.delete(n.id); n.target = 0; setOpen(n, false); if (n.hover){ hoverCount = Math.max(0, hoverCount - 1); n.hover = false; } }
+
+let reconcileQueued = false;
+function scheduleReconcile(){ if (!reconcileQueued){ reconcileQueued = true; queueMicrotask(reconcile); } }
+// a random free hook anywhere on the half of the tree that faces you right now (any height),
+// so a new ornament is placed where you can watch it go up
+function frontHook(used){
+const ca = Math.cos(A), sa = Math.sin(A);
+const cand = [];
+ORN_SLOTS.forEach((o, k) => {
+if (used.has(k)) return;
+const r = Math.hypot(o.x, o.z) || 1;
+const facing = (-o.x * sa + o.z * ca) / r; // -1 = straight at you, +1 = round the back
+if (facing < -0.45) cand.push(k);
+});
+if (!cand.length) return null;
+return cand[Math.floor(Math.random() * cand.length)];
+}
+function reconcile(){
+reconcileQueued = false;
+const all = [...live.values()].sort((a, b) => a.createdAt - b.createdAt);
+all.forEach((n, k) => { if (!n.slot || n.k !== k){ n.k = k; n.slot = slotFor(k); } });
+// hang each message's ornament on its own hook (stable: oldest first, start from a hash of its id)
+// a hook, once given, is kept; notes that arrive while you're here get a hook facing you so you see it go up
+const used = new Set(all.filter(n => n.orn != null).map(n => n.orn));
+for (const n of all){
+if (n.orn != null || used.size >= ORN_SLOTS.length) continue;
+let k;
+if (n.ornBorn) k = frontHook(used);
+if (k == null){
+let h = 2166136261; for (const ch of String(n.id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+k = h % ORN_SLOTS.length; while (used.has(k)) k = (k + 7) % ORN_SLOTS.length;
+}
+used.add(k); n.orn = k;
+}
+const max = MAXV();
+const newestFirst = all.slice().reverse();
+if (!booted){ booted = all.length > 0; newestFirst.slice(0, max).forEach(show); }
+else {
+// brand-new notes always come in (another one steps out to make room)
+for (const n of newestFirst){ if (n.createdAt <= newestSeen) break; if (!shown.has(n.id)){ if (shown.size >= max) evictOne(); show(n); } }
+for (const n of newestFirst){ if (shown.size >= max) break; show(n); }
+while (shown.size > max) evictOne();
+}
+if (all.length) newestSeen = Math.max(newestSeen, all[all.length - 1].createdAt);
+}
+// the note that has been on stage longest leaves (the 3 newest always stay)
+function evictOne(){
+const keep = new Set([...live.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 3).map(n => n.id));
+let victim = null;
+for (const id of shown){ const n = live.get(id); if (keep.has(id) || n.hover || n.open || n.id === editingId) continue; if (!victim || n.since < victim.since) victim = n; }
+if (victim) hide(victim);
+}
+// with more notes than fit, swap one in every few seconds so all of them come round
+let cursor = 0;
+setInterval(() => {
+if (document.hidden || live.size <= shown.size) return;
+const hidden = [...live.values()].filter(n => !shown.has(n.id)).sort((a, b) => b.createdAt - a.createdAt);
+if (!hidden.length) return;
+evictOne(); show(hidden[cursor++ % hidden.length]);
+}, 5000);
+
+// place every note on screen from the current camera (called every animation frame)
+function starScreen(ca, sa, cp, sp){
+const [u, v] = project(NOSE[0], NOSE[1], NOSE[2], ca, sa, cp, sp), cw = fs * AR, W = innerWidth, H = innerHeight, z = view.zoom;
+return [((u + 0.5) * cw - W / 2) * z + W / 2 + view.px, ((v + 0.5) * fs - H / 2) * z + H / 2 + view.py];
+}
+function layoutPills(dt){
+const ca = Math.cos(A), sa = Math.sin(A), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
+const W = innerWidth, H = innerHeight, cw = fs * AR, z = view.zoom, base = innerWidth <= 700 ? 0.68 : 1;
+for (const n of live.values()){
+if (!n.el) continue;
+if (n.fade !== n.target){
+n.fade = n.target > n.fade ? Math.min(1, n.fade + dt / 0.6) : Math.max(0, n.fade - dt / 0.6);
+if (reduce) n.fade = n.target;
+if (n.fade === 0 && n.target === 0){ n.el.remove(); n.el = null; continue; }
+}
+const [u, v, Z] = project(n.slot[0], n.slot[1], n.slot[2], ca, sa, cp, sp);
+let x = ((u + 0.5) * cw - W / 2) * z + W / 2 + view.px;
+let y = ((v + 0.5) * fs - H / 2) * z + H / 2 + view.py;
+// a note you just sent comes out of the star and glides to its place
+const bornAge = n.born ? (performance.now() - n.born) / 1000 : 9;
+if (bornAge < 1.1){
+const [su, sv] = starScreen(ca, sa, cp, sp), t = Math.min(1, bornAge / 1.1), e2 = 1 - Math.pow(1 - t, 3);
+x = su + (x - su) * e2; y = sv + (y - sv) * e2;
+}
+const persp = CAM.D / (Z + CAM.D);
+const e = n.fade * n.fade * (3 - 2 * n.fade);
+let s = Math.max(0.32, Math.min(1.12, Math.pow(persp, 1.6) * z * base)) * (0.6 + 0.4 * e);
+if (n.open && W <= 700) s = Math.max(s, 1); // phones: an opened note grows so it's easy to read and tap
+// keep a note fully on screen (only matters near the edges)
+if (!n.w){ n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; }
+const half = n.w * s / 2 + 8;
+if (half * 2 < W) x = Math.min(W - half, Math.max(half, x));
+// …and clear of the names on top and the input bar at the bottom
+const halfH = n.h * s / 2, top = (W <= 700 ? 96 : 140) + halfH, bot = H - (W <= 700 ? 144 : 112) - halfH;
+if (top < bot) y = Math.min(bot, Math.max(top, y));
+const behind = Z > 0.05;
+const op = n.open ? 1 : (behind ? Math.max(0.18, 0.9 - Z * 0.55) : 1) * e;
+n.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%) scale(${s.toFixed(3)})`;
+n.el.style.opacity = op.toFixed(3);
+// behind the tree → under its canvas (z 1–499); in front → above it (501–999), nearer = higher
+const depth = Math.round(Math.max(0, Math.min(1, (1.8 - Z) / 3.6)) * 490);
+n.el.style.zIndex = n.open ? 999 : behind ? 1 + depth : 501 + depth;
+n.el.style.pointerEvents = e > 0.5 && op > 0.3 ? "auto" : "none";
+}
+}
+addEventListener("resize", () => { for (const n of live.values()){ n.slot = null; n.w = 0; n.h = 0; } scheduleReconcile(); });
+
+/* =========================================================
+   POSTING — saved through the site's own API (/api/notes, a Netlify Function + Netlify Blobs)
+   Authors can edit/delete their own notes (this browser keeps each note's token).
+   Owner tools: open the site once with #admin=YOUR_ADMIN_KEY to delete any note from this browser.
+   ========================================================= */
+const form = document.getElementById("bar"), input = document.getElementById("msg"), btn = document.getElementById("send"), statusEl = document.getElementById("status");
+const API = "/api/notes";
+let online = false, statusTimer = 0, adminKey = "";
+function say(msg, ms = 3200){ statusEl.textContent = msg; statusEl.classList.add("on"); clearTimeout(statusTimer); if (ms) statusTimer = setTimeout(() => statusEl.classList.remove("on"), ms); }
+
+// remember the admin key from #admin=KEY, then clear it from the address bar
+try {
+  const m = location.hash.match(/^#admin=(.+)$/);
+  if (m){ localStorage.setItem("manitoAdmin", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); }
+  adminKey = localStorage.getItem("manitoAdmin") || "";
+} catch (e){}
+const isOwner = !!adminKey;
+if (isOwner) stage.classList.add("owner");
+
+// each note this browser wrote has a secret token; only it can edit or delete that note
+const TOKENS_KEY = "manitoNoteTokens";
+const tokens = (() => { try { const t = JSON.parse(localStorage.getItem(TOKENS_KEY) || "{}"); return t && typeof t === "object" ? t : {}; } catch (e){ return {}; } })();
+function myToken(id){ return typeof tokens[id] === "string" ? tokens[id] : ""; }
+function keepToken(id, token){ tokens[id] = token; try { localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens)); } catch (e){} }
+function forgetToken(id){ delete tokens[id]; try { localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens)); } catch (e){} }
+const authHeaders = id => { const h = {}; if (adminKey) h["x-admin-key"] = adminKey; if (myToken(id)) h["x-note-token"] = myToken(id); return h; };
+
+async function removeNote(id){
+  if (!online || String(id).startsWith("local-")){ dropPill(id); return; }
+  try {
+    const r = await fetch(API + "?id=" + encodeURIComponent(id), { method: "DELETE", headers: authHeaders(id) });
+    if (r.status === 403){ say("이 메시지를 지울 권한이 없어요.", 4000); return; }
+    if (!r.ok) throw 0;
+    dropPill(id); forgetToken(id); say("메시지를 지웠어요.");
+  } catch (e){ say("지우지 못했어요. 잠시 후 다시 해 주세요."); }
+}
+
+const touch = matchMedia("(pointer: coarse)").matches;
+const syncPh = () => form.classList.toggle("filled", input.value.length > 0);
+input.addEventListener("input", syncPh);
+function afterSend(){ syncPh(); if (touch){ input.blur(); setTimeout(() => window.scrollTo(0, 0), 60); } else input.focus(); }
+input.addEventListener("blur", () => setTimeout(() => window.scrollTo(0, 0), 60));
+
+/* editing your own note: its text goes into the bar; send saves it, 취소 / Esc backs out */
+const cancelBtn = document.getElementById("cancelEdit");
+let editingId = null;
+function startEdit(n){
+  if (editingId) stopEdit();
+  editingId = n.id; setOpen(n, false);
+  if (n.el) n.el.classList.add("editing");
+  hoverCount++; // hold the spin while editing
+  input.value = n.text; syncPh(); cancelBtn.hidden = false;
+  input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  say("메시지를 고치는 중이에요. 보내면 저장돼요.", 0);
+}
+function stopEdit(){
+  if (!editingId) return;
+  const n = live.get(editingId); if (n && n.el) n.el.classList.remove("editing");
+  editingId = null; hoverCount = Math.max(0, hoverCount - 1);
+  input.value = ""; syncPh(); cancelBtn.hidden = true; statusEl.classList.remove("on");
+}
+cancelBtn.addEventListener("click", () => { stopEdit(); afterSend(); });
+input.addEventListener("keydown", e => { if (e.key === "Escape" && editingId){ e.preventDefault(); stopEdit(); } });
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const text = input.value.trim().slice(0, 80);
+  if (!text) return;
+  if (editingId){
+    const id = editingId, n = live.get(id);
+    if (!n){ stopEdit(); return; }
+    if (n.text === text){ stopEdit(); afterSend(); return; }
+    if (!online || /^(local|sample)-/.test(id)){
+      n.text = text; if (n.el){ n.el.firstChild.textContent = text; n.w = 0; }
+      stopEdit(); say("메시지를 고쳤어요. (이 화면에서만)"); afterSend(); return;
+    }
+    btn.disabled = true; input.disabled = true;
+    try {
+      const r = await fetch(API + "?id=" + encodeURIComponent(id), { method: "PATCH", headers: { "content-type": "application/json", ...authHeaders(id) }, body: JSON.stringify({ text }) });
+      if (r.status === 403){ say("이 메시지를 고칠 권한이 없어요.", 4000); return; }
+      if (r.status === 404){ say("이미 지워진 메시지예요.", 4000); stopEdit(); dropPill(id); return; }
+      if (!r.ok) throw 0;
+      const d = await r.json();
+      n.text = typeof d.text === "string" ? d.text : text;
+      if (n.el){ n.el.firstChild.textContent = n.text; n.w = 0; }
+      stopEdit(); say("메시지를 고쳤어요.");
+    } catch (err){
+      say("저장하지 못했어요. 잠시 후 다시 해 주세요.");
+    } finally {
+      btn.disabled = false; input.disabled = false; afterSend();
+    }
+    return;
+  }
+  if (!online){
+    const lid = "local-" + Date.now(), col = randomColor();
+    launchSpark(col, () => arrive(lid, text, Date.now(), col, true));
+    input.value = "";
+    say("지금 이 화면에서는 저장되지 않아요.");
+    afterSend();
+    return;
+  }
+  btn.disabled = true; input.disabled = true;
+  try {
+    const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, color: randomColor() }) });
+    if (!r.ok) throw 0;
+    const n = await r.json();
+    if (typeof n.token === "string") keepToken(n.id, n.token);
+    pendingIds.add(n.id);
+    launchSpark(n.color, () => arrive(n.id, n.text, n.createdAt, n.color, isOwner));
+    input.value = "";
+  } catch (err){
+    say("저장하지 못했어요. 잠시 후 다시 해 주세요.");
+  } finally {
+    btn.disabled = false; input.disabled = false; afterSend();
+  }
+});
+
+// load, then check every 15 s so new notes appear without a reload
+async function sync(first){
+  try {
+    const r = await fetch(API, { cache: "no-store" });
+    if (!r.ok) throw 0;
+    const list = await r.json();
+    if (!Array.isArray(list)) throw 0;
+    online = true;
+    const seen = new Set();
+    for (const d of list){
+      if (!d || typeof d.id !== "string") continue;
+      if (pendingIds.has(d.id)){ continue; }
+      const text = typeof d.text === "string" ? d.text.slice(0, 80) : "";
+      if (!text) continue;
+      seen.add(d.id);
+      const ex = live.get(d.id);
+      if (ex && ex.text !== text && editingId !== d.id){ ex.text = text; if (ex.el){ ex.el.firstChild.textContent = text; ex.w = 0; } }
+      addPill(d.id, text, Number(d.createdAt), isOwner, d.color);
+    }
+    for (const id of [...live.keys()]) if (!id.startsWith("local-") && !seen.has(id) && !pendingIds.has(id)) dropPill(id);
+  } catch (e){
+    if (first) online = false;
+  }
+}
+sync(true).finally(() => { notesReady = true; });
+setInterval(() => { if (!document.hidden) sync(false); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(false); });
+
+/* sending: a spark flies from the input bar up to Rudolph's nose, the nose flares, then the note comes out of it */
+function launchSpark(color, done){
+  if (reduce){ done(); return; }
+  const r = form.getBoundingClientRect();
+  const sx = r.left + r.width / 2, sy = r.top + 6;
+  const [ex, ey] = starScreen(Math.cos(A), Math.sin(A), Math.cos(CAM.pitch), Math.sin(CAM.pitch));
+  const cx = (sx + ex) / 2 + (sx < innerWidth / 2 ? -1 : 1) * Math.min(220, innerWidth * 0.18), cy = (sy + ey) / 2;
+  const head = document.createElement("span"); head.className = "spark"; head.textContent = "*"; head.style.color = color;
+  document.body.appendChild(head);
+  const T = 750, t0 = performance.now();
+  let lastTrail = 0;
+  hoverCount++; // hold the spin so the spark meets the nose
+  const step = now => {
+    const t = Math.min(1, (now - t0) / T), e = t * t * (3 - 2 * t);
+    const x = (1 - e) * (1 - e) * sx + 2 * (1 - e) * e * cx + e * e * ex;
+    const y = (1 - e) * (1 - e) * sy + 2 * (1 - e) * e * cy + e * e * ey;
+    head.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${1.4 - 0.5 * t})`;
+    if (now - lastTrail > 28){
+      lastTrail = now;
+      const d = document.createElement("span"); d.className = "spark trail"; d.textContent = Math.random() < 0.5 ? "." : "*";
+      d.style.color = color; d.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+      document.body.appendChild(d);
+      requestAnimationFrame(() => d.classList.add("gone"));
+      setTimeout(() => d.remove(), 700);
+    }
+    if (t < 1) requestAnimationFrame(step);
+    else { head.remove(); hoverCount = Math.max(0, hoverCount - 1); starBurstUntil = performance.now() + 1100; pop(ex, ey, color); done(); }
+  };
+  requestAnimationFrame(step);
+}
+const pendingIds = new Set(); // sent notes still flying to the nose (sync waits for them)
+// 팡! a flash and a ring of ASCII sparks flying out of the nose
+function pop(x, y, color){
+  const flash = document.createElement("span"); flash.className = "flash";
+  flash.style.left = x + "px"; flash.style.top = y + "px"; flash.style.setProperty("--c", color);
+  document.body.appendChild(flash);
+  const small = innerWidth <= 700, reach = small ? 1 : Math.min(1.6, innerWidth / 1100);
+  flash.animate([{ transform: "translate(-50%,-50%) scale(.2)", opacity: 1 }, { transform: `translate(-50%,-50%) scale(${2.2 * reach})`, opacity: 0 }],
+    { duration: 800, easing: "cubic-bezier(.2,.8,.3,1)" }).onfinish = () => flash.remove();
+  // two rings, one chasing the other
+  [0, 140].forEach((delay, i) => {
+    const ring = document.createElement("span"); ring.className = "ring";
+    ring.style.left = x + "px"; ring.style.top = y + "px"; ring.style.borderColor = i ? "#ffffff" : color;
+    document.body.appendChild(ring);
+    ring.animate([{ transform: "translate(-50%,-50%) scale(.1)", opacity: .9 }, { transform: `translate(-50%,-50%) scale(${(i ? 1.3 : 1.7) * reach})`, opacity: 0 }],
+      { duration: 950, delay, easing: "cubic-bezier(.1,.7,.3,1)", fill: "backwards" }).onfinish = () => ring.remove();
+  });
+  const chars = ["*", "+", "*", ".", "o", "*", "·"], cols = [color, "#ffffff", COLORS.nose[3], color, COLORS.gold[4]];
+  const N = small ? 30 : 56;
+  for (let i = 0; i < N; i++){
+    // most fly far, a few stay close so the middle doesn't look empty
+    const a = (i / N) * Math.PI * 2 + Math.random() * 0.35;
+    const d = (Math.random() < 0.25 ? 50 + Math.random() * 90 : (small ? 90 : 150) + Math.random() * (small ? 130 : 320)) * (small ? 1 : reach * 0.85);
+    const dx = Math.cos(a) * d, dy = Math.sin(a) * d * 0.8;
+    const p = document.createElement("span"); p.className = "spark bit";
+    p.textContent = chars[i % chars.length]; p.style.color = cols[i % cols.length];
+    p.style.fontSize = (12 + Math.random() * 14) + "px";
+    document.body.appendChild(p);
+    p.animate([
+      { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(1.4)`, opacity: 1 },
+      { transform: `translate(${x + dx * 0.75}px,${y + dy * 0.75}px) translate(-50%,-50%) scale(1)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${x + dx}px,${y + dy + 26}px) translate(-50%,-50%) scale(.6)`, opacity: 0 }
+    ], { duration: 1000 + Math.random() * 600, easing: "cubic-bezier(.12,.75,.3,1)" }).onfinish = () => p.remove();
+  }
+}
+function arrive(id, text, createdAt, color, can){
+  pendingIds.delete(id);
+  addPill(id, text, createdAt, can, color);
+  const n = live.get(id);
+  if (n){ n.born = performance.now(); n.ornBorn = performance.now() + 250; }
+}
+
+/* live date & time (the viewer's own clock) */
+{
+  const dEl = document.getElementById("wDate"), tEl = document.getElementById("wTime");
+  const fD = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const fT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+  const tickClock = () => { const now = new Date(); dEl.textContent = fD.format(now); tEl.textContent = fT.format(now); dEl.dateTime = now.toISOString().slice(0, 10); };
+  tickClock(); setInterval(tickClock, 1000);
+}
+
+/* go */
+if (reduce){ frame(A, 0); paint(); layoutPills(1); setInterval(() => layoutPills(1), 500); addEventListener("resize", () => { frame(A, 0); paint(); layoutPills(1); }); }
+else requestAnimationFrame(tick);
+document.fonts && document.fonts.ready.then(() => { if (reduce){ frame(A, 0); paint(); } });
+}
+</script>
+</body>
+</html>
